@@ -1,0 +1,31 @@
+# Exclude local Python virtual environments
+.venv/
+**/[._]venv/
+**/.venv/
+backend/.venv/
+interview-analysis-agent/.venv/
+
+# Exclude frontend dependencies and build artifacts
+frontend/node_modules/
+frontend/.next/
+**/node_modules/
+**/.next/
+
+# Exclude source control and IDE settings
+.git/
+.github/
+.gitignore
+.idea/
+.vscode/
+
+# Exclude caches and logs
+.pytest_cache/
+**/__pycache__/
+**/*.pyc
+**/*.pyo
+**/*.pyd
+*.log
+**/logs/
+
+# Exclude database volumes
+pgdata/

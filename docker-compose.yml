@@ -1,0 +1,145 @@
+services:
+  db:
+    image: ankane/pgvector:v0.5.1
+    container_name: interview-db
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_DB: interview_db
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d interview_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: interview-redis
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  ollama:
+    image: ollama/ollama:latest
+    container_name: interview-ollama
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama:/root/.ollama
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+
+
+  ollama-pull:
+    image: ollama/ollama:latest
+    container_name: interview-ollama-pull
+    depends_on:
+      - ollama
+    entrypoint: >
+      /bin/sh -c "
+      echo 'Waiting for Ollama to start...' &&
+      while ! ollama list >/dev/null 2>&1; do sleep 1; done &&
+      echo 'Pulling llama3.2...' &&
+      ollama pull llama3.2 &&
+      echo 'Pulling mxbai-embed-large...' &&
+      ollama pull mxbai-embed-large &&
+      echo 'Done pulling models!'
+      "
+    environment:
+      - OLLAMA_HOST=ollama:11434
+
+  backend:
+    build:
+      context: .
+      dockerfile: ./backend/Dockerfile
+    container_name: interview-backend
+    ports:
+      - "8000:8000"
+    environment:
+      - DATABASE_URL=postgresql://postgres:postgres@db:5432/interview_db
+      - REDIS_URL=redis://redis:6379/0
+      - NOTION_TOKEN=${NOTION_TOKEN}
+      - MODEL_PROVIDER=${MODEL_PROVIDER:-openai}
+      - OPENAI_API_KEY=${OPENAI_API_KEY:-ollama}
+      - OPENAI_MODEL=${OPENAI_MODEL:-llama3.2}
+      - GOOGLE_API_KEY=${GOOGLE_API_KEY}
+      - OLLAMA_BASE_URL=http://ollama:11434
+      - OPENAI_BASE_URL=http://ollama:11434/v1
+      - TRANSCRIPTION_PROVIDER=local
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      ollama-pull:
+        condition: service_completed_successfully
+    volumes:
+      - ./backend:/app/backend
+      - ./interview-analysis-agent:/app/interview-analysis-agent
+
+  worker:
+    build:
+      context: .
+      dockerfile: ./backend/Dockerfile
+    container_name: interview-worker
+    command: celery -A tasks worker --loglevel=info
+    environment:
+      - DATABASE_URL=postgresql://postgres:postgres@db:5432/interview_db
+      - REDIS_URL=redis://redis:6379/0
+      - NOTION_TOKEN=${NOTION_TOKEN}
+      - MODEL_PROVIDER=${MODEL_PROVIDER:-openai}
+      - OPENAI_API_KEY=${OPENAI_API_KEY:-ollama}
+      - OPENAI_MODEL=${OPENAI_MODEL:-llama3.2}
+      - GOOGLE_API_KEY=${GOOGLE_API_KEY}
+      - OLLAMA_BASE_URL=http://ollama:11434
+      - OPENAI_BASE_URL=http://ollama:11434/v1
+      - TRANSCRIPTION_PROVIDER=local
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      ollama-pull:
+        condition: service_completed_successfully
+    volumes:
+      - ./backend:/app/backend
+      - ./interview-analysis-agent:/app/interview-analysis-agent
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: interview-frontend
+    ports:
+      - "3000:3000"
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+      - /app/.next
+    depends_on:
+      - backend
+
+volumes:
+  pgdata:
+  ollama:

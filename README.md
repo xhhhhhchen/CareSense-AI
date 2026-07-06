@@ -1,4 +1,4 @@
-# Interview Analysis Platform
+# CareSense AI : Interview Analysis Platform
 
 A full-stack, local-first system that transcribes audio files, extracts structured insights, indexes transcripts with embeddings for semantic search, and hosts an AI Assistant built on **ADK 2.0** to perform multi-interview analytics.
 
